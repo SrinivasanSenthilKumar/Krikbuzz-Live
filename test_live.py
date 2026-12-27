@@ -1,6 +1,7 @@
 import os, asyncio, time, unittest
 os.environ['DB']=':memory:'
 os.environ.pop('LLM_KEY',None)
+os.environ.pop('LOCAL_MODEL',None)
 from aiohttp.test_utils import TestClient,TestServer
 import server as s
 
@@ -37,6 +38,17 @@ class Cricket(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(b['highlights'],['rate','score','leader'])
         with patch.object(s,'model',AsyncMock(return_value='1')):
             self.assertIn("can't",await s.answer('Who won the world cup?',b))
+
+    async def test_local_inference(self):
+        from unittest.mock import patch, AsyncMock
+        b=s.delivery({},6)
+        b['seq']=999998
+        with patch.object(s,'local',object()), patch.object(s,'local_choice',AsyncMock(return_value='B')):
+            await s.narrate(b)
+            self.assertEqual(b['commentary'],'Over the rope for six!')
+            self.assertIn('6/0',await s.answer('Score?',b))
+            self.assertIn("can't",await s.answer('Next wicket?',b))
+            self.assertEqual(await s.choose('moderate','x',['allow','block'],'allow'),'block')
 
     async def test_contract(self):
         asyncio.get_running_loop().set_debug(False)

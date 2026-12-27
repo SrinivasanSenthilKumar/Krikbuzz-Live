@@ -35,3 +35,7 @@ A single event loop serializes writes. Prediction validation and insertion have 
 Registration and replay cutoff capture happen together. One socket writer reads chunks of 128 through that cutoff, then drains up to 512 queued events. Overflow disconnects a slow reader. Commentary updates use the original sequence and never move the client cursor.
 
 SQLite keeps setup simple but synchronous reads and fan-out share the simulator thread. At high concurrency, shard connections across gateways, keep one authoritative match writer and repair gaps from a durable log. See README for the scale plan and model safeguards.
+
+## Local inference
+
+The Docker build packages a quantized SmolLM2 model. One asyncio lock serializes native inference on a worker thread. A constrained next-token decision compares logits only for valid labels. The model selects a commentary option or answer style, or casts an allow/block vote. The server owns score calculation, query matching and rendering. This trades expressive range for predictable output. An LRU cache reduces repeated inference. Slow calls may delay patches and chat, while the live ball is broadcast first. A configured remote key selects the alternative HTTP path.
