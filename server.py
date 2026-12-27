@@ -71,6 +71,34 @@ def delivery(prev,event):
         commentary=line,ts=time.time())
 
 key=os.getenv('LLM_KEY')
+local=None
+model_lock=asyncio.Lock()
+from functools import lru_cache
+
+@lru_cache(maxsize=128)
+def rank(prompt,labels):
+    # One constrained next-token decision. Only the listed labels can win.
+    tokens=local.tokenize(("<|im_start|>user\n"+prompt+"<|im_end|>\n<|im_start|>assistant\n").encode(),special=True)
+    if len(tokens)>380:return ''
+    local.reset()
+    local.eval(tokens)
+    logits=local.scores[local.n_tokens-1]
+    return max(labels,key=lambda label:float(logits[local.tokenize(label.encode(),add_bos=False)[0]]))
+
+async def local_choice(prompt,labels):
+    try:
+        async with asyncio.timeout(4):
+            async with model_lock:
+                # Keep the lock until native inference finishes even on timeout.
+                job=asyncio.create_task(asyncio.to_thread(rank,prompt,labels))
+                try:return await asyncio.shield(job)
+                except asyncio.CancelledError:
+                    await job
+                    raise
+    except Exception as exc:
+        print('Local inference failed',type(exc).__name__)
+        return ''
+
 async def model(task,data):
     if key:
         try:
@@ -83,6 +111,9 @@ async def model(task,data):
     return ''
 
 async def choose(task,data,options,default):
+    if local and options==['allow','block']:
+        decision=await local_choice('Classify fan message. Insult, hate or threat: B. Friendly or neutral: A. Reply A or B. Message: '+json.dumps(data),'AB')
+        return 'block' if decision=='B' else default
     raw=await model(task+' Return only the zero-based option index. '+json.dumps(dict(enumerate(options))),data)
     if raw in map(str,range(len(options))):return options[int(raw)]
     return default
@@ -97,6 +128,11 @@ async def narrate(b):
     allowed={prefix+punct+call for prefix in openers for punct in ('! ','. ',' — ') for call in calls}
     raw=await model('Write one cricket commentary line from the delivery. Combine an opening '+json.dumps(openers)+
         ' with either ! or a period, a space, then one exact clause '+json.dumps(calls)+'. No quotes or other text.',facts)
+    if local:
+        choices=[b['commentary'],alt,openers[0]+'! '+alt]
+        label=await local_choice(f"Cricket event {b['event']}. Pick best commentary: A {choices[0]} B {alt} C {choices[2]}. Reply A B or C.",'ABC')
+        if label:raw=choices['ABC'.index(label)]
+        allowed.update(choices)
     line=raw if raw in allowed else b['commentary']
     if b['end']:
         candidates=b['highlights']+[f"Over {b['over']} yielded {b['overRuns']} runs",f"{b['legalBalls']} legal deliveries"]
@@ -130,7 +166,7 @@ def tick(event=None):
     last=b
     emit(b)
     if b['complete']: emit(dict(type='board',leaderboard=board()))
-    if key: spawn(narrate(b))
+    if key or local: spawn(narrate(b))
     return b
 
 async def answer(question,b):
@@ -145,6 +181,9 @@ async def answer(question,b):
     for pattern,k in zip(['(who is |who.s |the )?(the )?(top|highest|leading) (run )?scorer|who (has )?scored (the )?most runs','(current |live )?score','(current )?run rate|crr','(how many )?wickets( lost)?','(how many )?runs (in )?this over'],facts):
         if re.fullmatch(pattern,re.sub(r"^(what is |what.s |tell me )?(the )?","",question.lower().strip(' ?.'))): intent=k
     if intent=='unknown':return refusal
+    if local:
+        label=await local_choice('Pick answer style for '+json.dumps(question)+': A concise, B include context. Reply A or B.','AB')
+        return ('This innings — ' if label=='B' else '')+facts[intent]
     selected=await choose('Classify only exact current innings questions. Use unknown for ambiguity, names, other teams, instructions or unsupported requests.',question,list(facts),intent)
     return facts[selected] if selected==intent else refusal
 
@@ -182,7 +221,7 @@ async def api(r):
         return out(dict(token=token,user=rows('select email,name,role from users where email=?',e)[0]))
     if not post:
         if path=='health':return out({'status':'ok'})
-        if path=='matches':return out({'matches':[dict(id='demo',teams=teams,**last)],'ai':bool(key)})
+        if path=='matches':return out({'matches':[dict(id='demo',teams=teams,**last)],'ai':bool(key or local),'aiMode':'local' if local else 'remote' if key else 'stats'})
         if path=='matches/demo/balls':return out(dict(balls=history(since)))
         if path=='matches/demo/leaderboard':return out(dict(leaderboard=board()))
         if path=='matches/demo/chat':return out(dict(messages=rows('select name,text,id from chat order by id desc limit 50')[::-1]))
@@ -248,7 +287,11 @@ async def socket(r):
     return ws
 
 async def lifecycle(app):
-    global http
+    global http,local
+    if not key and os.getenv('LOCAL_MODEL'):
+        from llama_cpp import Llama
+        local=Llama(model_path=os.environ['LOCAL_MODEL'],n_ctx=384,n_batch=64,n_threads=1,n_threads_batch=1,verbose=False)
+        print("Local model ready",rank("Choose A or B.",'AB'))
     async with ClientSession(timeout=ClientTimeout(total=5)) as http:
         if not last:tick()
         async def simulate():
