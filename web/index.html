@@ -1,0 +1,19 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Krikbuzz Live</title>
+<link rel=stylesheet href=/style.css><link rel=manifest href=/manifest.json><meta name=theme-color content="#101119">
+<header><div><strong><i>◒</i> Krikbuzz <em>LIVE</em></strong><span id=status role=status>Connecting…</span><button id=account>Sign in</button></div></header>
+<main>
+<div class=heading><h1>Match centre</h1><small>T20 &nbsp; / &nbsp; DEMO MATCH</small></div>
+<section class=hero>
+<div id=teams>India &nbsp; vs &nbsp; Australia</div>
+<div id=score aria-live=polite>—</div><div id=detail>Loading scorecard…</div>
+<div id=recent></div></section>
+<div class=grid><div>
+<section><h2>Ball by ball <small id=live></small></h2><div id=feed>Waiting for deliveries…</div></section>
+</div><aside>
+<section><h2>Predict the over <small>+10 PTS</small></h2><p id=pick></p><div id=choices></div><p role=status id=result></p><details open><summary>Leaderboard</summary><div id=rank></div></details></section>
+<section><h2><b>✦</b> Ask the match <small id=mode></small></h2><div id=chips><button>Top scorer?</button><button>Run rate?</button></div><p id=answer aria-live=polite></p><form id=ask><input aria-label=Question placeholder="Ask about this innings…" maxlength=300 required><button id=voice type=button hidden>Speak</button><button>Ask</button></form></section>
+<section><h2>Fan chat</h2><div id=messages role=log></div><form id=chat><input aria-label=Message placeholder="Join the conversation…" maxlength=300 required><button>Send</button></form></section>
+</aside></div>
+</main>
+<dialog><form id=auth><h2 id=title>Sign in</h2><input id=nickname hidden placeholder=Name aria-label=Name maxlength=40><input type=email required placeholder=Email aria-label=Email><input type=password minlength=8 required placeholder="Password (8+ characters)" aria-label=Password><p role=alert id=error></p><button id=submit>Sign in</button><button type=button id=toggle>Create account</button><button type=button id=close>Cancel</button></form></dialog>
+<script src=/app.js></script></html>
